@@ -350,8 +350,11 @@ textarea:focus {
 
 /* Ticket form */
 
+/* Narrower than the page, so centred in it rather than leaving all the spare
+   room on the right. */
 .form-card {
   max-width: 720px;
+  margin-inline: auto;
 }
 
 .form-row {
