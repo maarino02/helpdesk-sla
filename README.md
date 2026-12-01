@@ -5,7 +5,14 @@
 Multi-tenant helpdesk with SLA tracking in business hours, built with Django,
 PostgreSQL Row-Level Security and Celery.
 
-> **Status:** in development. Phase 9 (frontend) is complete; phase 10 (release) is next. See the [roadmap](#roadmap).
+![A client opens a ticket; the agent assigns it, opens it and answers; the dashboard](docs/images/demo.gif)
+
+> **Status:** complete, [v1.0.0](https://github.com/maarino02/helpdesk-sla/releases/tag/v1.0.0).
+> There is no public instance: an always-on Celery worker and scheduler cost money, and
+> this is a portfolio project. It runs on your machine in a few commands
+> ([Try it locally](#try-it-locally)), as in production behind HTTPS with
+> [one compose file](docs/deployment.md), or from the
+> [published image](https://github.com/maarino02/helpdesk-sla/pkgs/container/helpdesk-sla).
 
 ## Overview
 
@@ -17,6 +24,49 @@ the database itself through PostgreSQL Row-Level Security, not only by applicati
 Every ticket gets SLA deadlines for first response and resolution, measured in business
 hours according to each client's support calendar, excluding weekends and holidays.
 A background process watches those deadlines and raises alerts before they are breached.
+
+## Where to look
+
+Five minutes with the code? These are the parts that carry the design:
+
+- **Tenant isolation in the database.** Shared schema with PostgreSQL Row-Level
+  Security, `FORCE` included, and an application role without `BYPASSRLS`; the context
+  is set per transaction from the JWT ([ADR-0001](docs/adr/0001-multitenancy-shared-schema-rls.md),
+  [ADR-0004](docs/adr/0004-rls-request-context.md)). What every role sees in every
+  table is tested with plain SQL in [`test_isolation.py`](backend/tests/test_isolation.py).
+- **SLA in business time.** Pure functions over each client's calendar, holidays,
+  daylight saving changes and pauses
+  ([`business_time.py`](backend/apps/sla/business_time.py), [SLA and business time](docs/sla.md)),
+  with property-based tests that found a real bug
+  ([`test_business_time_properties.py`](backend/apps/sla/tests/test_business_time_properties.py)).
+- **Hand-written SQL analytics.** Window functions, `GROUPING SETS`, a backlog rebuilt
+  from the event history, and every index decision measured on 200,000 tickets
+  ([`sql/`](backend/apps/analytics/sql/), [Analytics](docs/analytics.md#performance)).
+- **One state machine.** Every transition goes through one service, which also tells
+  the web which buttons to show ([`state_machine.py`](backend/apps/tickets/services/state_machine.py),
+  [Ticket state machine](docs/state-machine.md)).
+- **Tests that check the claims.** An OpenAPI schema validated against real responses
+  ([`test_api_schema.py`](backend/tests/test_api_schema.py)), browser flows in Chromium
+  that fail on any console error or CSP violation ([`tests/browser/`](backend/tests/browser/)),
+  and a production stack with no default secret, checked in CI
+  ([Deployment](docs/deployment.md)).
+
+## Try it locally
+
+With Docker, [uv](https://docs.astral.sh/uv/) and make ([details](#getting-started)):
+
+```sh
+cp .env.example .env
+uv sync
+make up          # PostgreSQL and Redis
+make migrate     # the schema, as helpdesk_owner
+make seed        # demo clients, accounts and six months of tickets (~2.5 min)
+make run         # http://127.0.0.1:8000
+```
+
+Sign in with a [demo account](#demo-data), for example `agente@soporte.example` or
+`cliente@alameda.example` (password `demo1234`), and try the API from the browser at
+<http://127.0.0.1:8000/api/docs/>.
 
 ## Features
 
@@ -47,12 +97,18 @@ The web interface with the [demo data](#demo-data). The interface is in Spanish.
 
 ![Ticket list seen by an agent, filtered by open status](docs/images/tickets.png)
 
-**Ticket page** (agent): conversation with an internal note, triage and SLA deadlines.
+**New ticket** (client): only clients open tickets; the service sets the number, the
+SLA policy and the deadlines.
+
+![The new ticket form, filled in by a client](docs/images/new-ticket.png)
+
+**Ticket page** (agent): a public reply and an internal note, the transitions the state
+machine allows, triage and the SLA deadlines.
 
 ![Ticket page seen by an agent, with an internal note and the triage panel](docs/images/ticket.png)
 
-**The same ticket** (client): no internal note and no triage; the client can reopen
-or close it.
+**The same ticket** (client): the reply but not the internal note, no triage, and no
+status change while the ticket is open.
 
 ![The same ticket seen by the client, without the internal note](docs/images/ticket-client.png)
 
@@ -68,8 +124,9 @@ or close it.
 | Database          | PostgreSQL 17 with Row-Level Security               |
 | Background jobs   | Celery, Redis                                       |
 | Frontend          | HTML, CSS, vanilla JavaScript, Chart.js             |
-| Testing & quality | pytest, ruff, pre-commit                            |
-| Infrastructure    | Docker Compose, GitHub Actions                      |
+| API docs          | OpenAPI 3 (drf-spectacular), Swagger UI             |
+| Testing & quality | pytest, Hypothesis, Playwright, ruff, pre-commit    |
+| Infrastructure    | Docker Compose, Caddy, GitHub Actions, GHCR         |
 
 ## Roadmap
 
@@ -83,7 +140,8 @@ or close it.
 - [x] **Phase 7 - Demo data:** realistic seed data and demo accounts
 - [x] **Phase 8 - Analytics:** SQL dashboard queries, indexes and query plans
 - [x] **Phase 9 - Frontend:** ticket views and dashboard with Chart.js
-- [ ] **Phase 10 - Release:** deployment, screenshots and live demo
+- [x] **Phase 10 - Release:** production stack behind Caddy, published images, OpenAPI
+  docs and browser tests (no public instance: see the status above)
 
 ## Getting started
 
