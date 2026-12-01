@@ -112,3 +112,27 @@ jobs:
       # or a static file the manifest storage cannot process, fails here instead
       # of at deploy time. Nothing is pushed.
       - run: docker build --tag helpdesk-sla:ci .
+
+      # Django's security checklist on the image, as configured for a real domain:
+      # HTTPS confirmed, so HSTS on. Any warning fails. Placeholders as in the
+      # Dockerfile; the key is random only because the check rejects weak ones.
+      - name: Django deployment checks
+        run: >-
+          docker run --rm
+          -e DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
+          -e JWT_SIGNING_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
+          -e DJANGO_ALLOWED_HOSTS=helpdesk.example.com
+          -e SITE_URL=https://helpdesk.example.com
+          -e DJANGO_SECURE_HSTS_SECONDS=31536000
+          -e DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS=true
+          -e DATABASE_URL=postgres://check@localhost/check
+          -e REDIS_URL=redis://localhost:6379/0
+          -e REDIS_CACHE_URL=redis://localhost:6379/1
+          -e EMAIL_URL=consolemail://
+          -e DEFAULT_FROM_EMAIL=check@example.com
+          helpdesk-sla:ci python manage.py check --deploy --fail-level WARNING
+
+      # docker-compose.prod.yml: only Caddy publishes ports, every secret is
+      # required, one trusted proxy. Standard library only, so no uv here.
+      - name: Production compose file
+        run: python3 scripts/check_prod_compose.py
