@@ -20,7 +20,10 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
+      # The README's demo GIF is about 5 MB on purpose (scripts/capture_demo.py
+      # regenerates it); every other file keeps the 500 KB limit.
       - id: check-added-large-files
+        exclude: ^docs/images/demo\.gif$
 
   # Ruff runs from the project environment instead of the usual remote hook, so
   # the editor, make lint, pre-commit and CI all use the version in uv.lock.
