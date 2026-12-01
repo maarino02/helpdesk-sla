@@ -4,7 +4,7 @@
 # PowerShell, cmd and sh, so this file works on Windows, macOS, Linux and in CI.
 # Keep shell logic (conditionals, loops, rm...) out of the recipes.
 
-.PHONY: up up-app down ps logs psql db-roles run migrate makemigrations migrations-check seed bench-db bench-create bench-migrate bench-seed bench-analyze bench-drop bench-psql bench-run bench-queries test lint format worker beat
+.PHONY: up up-app down ps logs psql db-roles run migrate makemigrations migrations-check seed bench-db bench-create bench-migrate bench-seed bench-analyze bench-drop bench-psql bench-run bench-queries test lint format worker beat prod-check prod-build prod-up prod-down prod-logs prod-seed
 
 # Start the services in the background and wait until their healthchecks pass.
 up:
@@ -112,3 +112,32 @@ worker:
 # Periodic task scheduler. Run only one beat at a time, or tasks are sent twice.
 beat:
 	uv run celery --workdir backend -A config beat --loglevel=info
+
+# --- Production stack (docker-compose.prod.yml, docs/deployment.md) -------------
+# Every target reads .env.prod (copied from .env.prod.example), never .env.
+
+# Checks on the production compose file: only Caddy publishes ports, no secret
+# has a default, one trusted proxy. CI runs it too.
+prod-check:
+	uv run python scripts/check_prod_compose.py
+
+# Build the current code under the image name and IMAGE_TAG of .env.prod, to try
+# it before the CI publishes it.
+prod-build:
+	docker compose -f docker-compose.prod.yml --env-file .env.prod build
+
+# Start (or update) everything and wait for the healthchecks. Migrations run first.
+prod-up:
+	docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --wait
+
+# Stop and remove the containers. Volumes (database, certificates) are kept.
+prod-down:
+	docker compose -f docker-compose.prod.yml --env-file .env.prod down
+
+prod-logs:
+	docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f
+
+# Demo data, with DEMO_PASSWORD from .env.prod. To replace the current data:
+# make prod-seed ARGS=--reset
+prod-seed:
+	docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm --no-deps web python manage.py seed_demo $(ARGS)

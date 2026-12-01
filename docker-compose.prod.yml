@@ -1,0 +1,164 @@
+name: helpdesk-sla-prod
+
+# The whole application on one machine, as in production, behind Caddy with HTTPS.
+# Used with its own environment file, never .env (see .env.prod.example and
+# docs/deployment.md):
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --wait
+#
+# Apart from docker-compose.yml on purpose: nothing here has a development
+# default. Every secret is ${VAR:?}, so a missing one stops Compose before
+# anything starts, and only Caddy publishes ports: the database, Redis and
+# Gunicorn are reachable only on this project's network.
+
+# Bounded logs: the default json-file driver keeps every line forever and would
+# fill the disk of a long-running server.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+x-app: &app
+  # The image the CI publishes (IMAGE_TAG: a release tag or a commit SHA). To try
+  # the current code instead, "make prod-build" builds it under the same name.
+  image: ghcr.io/maarino02/helpdesk-sla:${IMAGE_TAG:?set IMAGE_TAG in .env.prod}
+  build: .
+  logging: *logging
+  environment: &app-environment
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in .env.prod}
+    JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY in .env.prod}
+    DJANGO_ALLOWED_HOSTS: ${SITE_DOMAIN:?set SITE_DOMAIN in .env.prod}
+    SITE_URL: https://${SITE_DOMAIN}
+    # Raise only once HTTPS works on a real domain: browsers remember HSTS for the
+    # whole period, and on localhost it would also lock out the development server.
+    DJANGO_SECURE_HSTS_SECONDS: ${DJANGO_SECURE_HSTS_SECONDS:-0}
+    # Exactly one proxy (Caddy) in front of Gunicorn, fixed by this file: the
+    # login throttle takes the client's address from X-Forwarded-For instead of
+    # counting Caddy's for everyone. Trusting X-Forwarded-For and
+    # X-Forwarded-Proto (SECURE_PROXY_SSL_HEADER) is only safe because web
+    # publishes no port, so every request comes through Caddy.
+    DRF_NUM_PROXIES: "1"
+    DATABASE_URL: postgres://helpdesk_app:${HELPDESK_APP_PASSWORD:?set HELPDESK_APP_PASSWORD in .env.prod}@db:5432/helpdesk?connect_timeout=5
+    REDIS_URL: redis://redis:6379/0
+    REDIS_CACHE_URL: redis://redis:6379/1
+    EMAIL_URL: ${EMAIL_URL:?set EMAIL_URL in .env.prod}
+    DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:?set DEFAULT_FROM_EMAIL in .env.prod}
+    # Only seed_demo reads it (make prod-seed); empty, the command refuses to run.
+    DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+
+services:
+  db:
+    image: postgres:17
+    logging: *logging
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+      POSTGRES_DB: helpdesk
+      PGUSER: postgres
+      PGDATABASE: helpdesk
+      # Read by docker/postgres/roles.sql when the volume is created.
+      HELPDESK_OWNER_PASSWORD: ${HELPDESK_OWNER_PASSWORD:?set HELPDESK_OWNER_PASSWORD in .env.prod}
+      HELPDESK_APP_PASSWORD: ${HELPDESK_APP_PASSWORD:?set HELPDESK_APP_PASSWORD in .env.prod}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:8
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # One-off: applies migrations and exits; the application starts only after it
+  # succeeds. The only service with the owner's credentials.
+  migrate:
+    <<: *app
+    command: migrate
+    environment:
+      <<: *app-environment
+      DATABASE_OWNER_URL: postgres://helpdesk_owner:${HELPDESK_OWNER_PASSWORD}@db:5432/helpdesk?connect_timeout=5
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    <<: *app
+    command: web
+    # No ports: only Caddy reaches it.
+    depends_on: &app-depends-on
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://localhost:8000/health/live/", timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    <<: *app
+    command: [worker, --concurrency=2]
+    depends_on: *app-depends-on
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping --destination celery@$$HOSTNAME --timeout 5"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  # Exactly one beat, or every periodic task is sent twice.
+  beat:
+    <<: *app
+    command: beat
+    depends_on: *app-depends-on
+    restart: unless-stopped
+
+  # TLS and reverse proxy. With a real domain it gets and renews a Let's Encrypt
+  # certificate on its own (ports 80 and 443 must be reachable from the
+  # internet); with SITE_DOMAIN=localhost it signs one with its own local CA.
+  caddy:
+    image: caddy:2.11
+    logging: *logging
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      # HTTP/3 runs over UDP.
+      - "443:443/udp"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and keys: kept so a restart does not request them again
+      # (Let's Encrypt limits how many it issues per domain and week).
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

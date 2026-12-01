@@ -1,0 +1,12 @@
+# The public entry point (docker-compose.prod.yml). Caddy terminates TLS and
+# forwards to Gunicorn, adding X-Forwarded-For and X-Forwarded-Proto, which Django
+# trusts because nothing else can reach the web service. Plain HTTP is redirected
+# to HTTPS. Security headers (CSP, HSTS) come from Django, so they are the same
+# with or without this proxy.
+{$SITE_DOMAIN} {
+	# JSON responses. Static files are already compressed by WhiteNoise, which
+	# sends Content-Encoding, so Caddy leaves them as they are.
+	encode zstd gzip
+
+	reverse_proxy web:8000
+}
