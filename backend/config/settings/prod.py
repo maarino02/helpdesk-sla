@@ -30,6 +30,9 @@ CSRF_COOKIE_SECURE = True
 # and would refuse plain HTTP for the whole period.
 SECURE_HSTS_SECONDS = env.int("DJANGO_SECURE_HSTS_SECONDS", default=0)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", default=False)
+# No HSTS preload: submitting a domain to the browsers' preload list is a
+# commitment for the whole domain that takes months to undo, not a default.
+SILENCED_SYSTEM_CHECKS = ["security.W021"]
 
 # Static files: compressed copies plus a content hash in each file name
 # (base.css -> base.6f2a1c.css), so browsers can cache them forever and still

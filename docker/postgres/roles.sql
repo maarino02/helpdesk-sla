@@ -13,6 +13,16 @@
 
 \set ON_ERROR_STOP on
 
+-- First of all, before any statement that carries a password (the check below
+-- included): passwords reach the server as plain text, and three settings can
+-- write a statement to the server log: log_statement (ddl, mod or all),
+-- log_min_duration_statement (when it is slow) and log_min_error_statement (when
+-- it fails). Turned off for this session only, whatever the server's
+-- configuration; they are superuser settings, and this script runs as one.
+SET log_statement = 'none';
+SET log_min_duration_statement = -1;
+SET log_min_error_statement = 'panic';
+
 \getenv owner_password HELPDESK_OWNER_PASSWORD
 \getenv app_password HELPDESK_APP_PASSWORD
 
