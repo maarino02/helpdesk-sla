@@ -183,7 +183,8 @@ from the same JSON API, so the browser goes through the same permissions and Row
 Security as any other client. The access token lives only in memory and the refresh
 token in an `HttpOnly`, `SameSite=Strict` cookie
 ([ADR-0006](docs/adr/0006-browser-tokens-refresh-cookie.md)). A strict Content Security
-Policy allows no inline code, and nothing is ever inserted as HTML.
+Policy allows no inline code, and nothing is ever inserted as HTML. The details are in
+[Web interface](docs/frontend.md).
 
 ### API
 
@@ -249,6 +250,8 @@ reuses ids are in [Demo data](docs/demo-data.md).
   planned and written (through the services or in bulk), resetting and volume
 - [Analytics](docs/analytics.md): how each dashboard query is built and tested, and
   the index review with its measurements
+- [Web interface](docs/frontend.md): how the pages are built on the API, the browser
+  session, security, the dashboard and how the pages are tested
 - [Data model](docs/data-model.md): ER diagram, constraints, indexes and RLS policies
 - [Ticket state machine](docs/state-machine.md): states, transitions and permissions
 - Architecture decision records:
