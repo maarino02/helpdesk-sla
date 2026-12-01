@@ -160,6 +160,7 @@ still 0 after the seed.
 - Holidays tied to Easter are not included.
 - Ticket texts come from a short fixed list per category, so titles repeat.
 - Every account shares one password and the demo admin is a Django superuser: fine
-  locally, to be revisited for a public demo (phase 10).
+  locally. There is no public demo; one would need accounts without the Django admin
+  and a nightly reset of the data, since anyone could change it.
 - The history ends at the moment the seed runs. Days later, the demo still works (the
   alert and auto-close jobs pick up from there), but the most recent weeks look quiet.

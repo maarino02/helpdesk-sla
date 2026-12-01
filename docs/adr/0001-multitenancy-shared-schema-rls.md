@@ -4,6 +4,7 @@
 - Date: 2026-11-12
 - Refined by: [ADR-0004](0004-rls-request-context.md), which sets the request context
   in the default authentication class instead of a shared base view.
+- Follow-up: the two mitigations left open below are settled in [Follow-up](#follow-up).
 
 ## Context
 
@@ -122,3 +123,17 @@ separate data pipeline. It is not feasible for this project.
 - Support for `CREATE ROLE` will be confirmed with the chosen provider before
   implementing RLS.
 - The dependency on PostgreSQL is accepted: it is a deliberate choice of the stack.
+
+## Follow-up
+
+- **Indexes, measured.** The tenant indexes were checked with `EXPLAIN ANALYZE` on
+  200,000 tickets ([Analytics: Performance](../analytics.md#performance)). One finding
+  qualifies the defense in depth above: the policies are per-row filters that the
+  planner cannot turn into index conditions, so it is the application's own
+  `organization_id` filter that lets queries use the indexes. That filter is required
+  for speed as well as for safety.
+- **`CREATE ROLE`, settled by the deployment.** No managed database was chosen: the
+  deployment runs its own PostgreSQL 17 container, where `docker/postgres/roles.sql`
+  creates both roles ([Deployment](../deployment.md)). Moving to a managed database
+  would mean checking first that it allows `CREATEROLE`, and roles without
+  `BYPASSRLS`.
