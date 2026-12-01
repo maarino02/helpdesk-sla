@@ -6,14 +6,15 @@ fields explicitly, so nothing new leaks when a model gains a field.
 """
 
 from django.utils import timezone
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
-from apps.organizations.models import Organization
+from apps.organizations.serializers import OrganizationSummarySerializer
 from apps.sla.models import Priority
 from apps.tickets.models import Category, EventType, Status, Ticket, TicketComment, TicketEvent
 from apps.tickets.selectors import ASSIGNEE_ME, ASSIGNEE_NONE
-from apps.tickets.services.deadlines import sla_state
+from apps.tickets.services.deadlines import SlaState, sla_state
 from apps.tickets.services.state_machine import allowed_transitions
 
 
@@ -23,13 +24,6 @@ class UserSummarySerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["id", "full_name"]
-        read_only_fields = fields
-
-
-class OrganizationSummarySerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Organization
-        fields = ["id", "name"]
         read_only_fields = fields
 
 
@@ -78,6 +72,7 @@ class TicketListSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    @extend_schema_field(serializers.ChoiceField(choices=SlaState.choices))
     def get_sla_state(self, ticket):
         # Not setdefault("now", timezone.now()): its argument would read the clock
         # for every ticket, even though only the first value is kept.
@@ -98,6 +93,9 @@ class TicketSerializer(TicketListSerializer):
         fields = [*TicketListSerializer.Meta.fields, "description", "allowed_transitions"]
         read_only_fields = fields
 
+    @extend_schema_field(
+        serializers.ListField(child=serializers.ChoiceField(choices=Status.choices))
+    )
     def get_allowed_transitions(self, ticket):
         return allowed_transitions(ticket, self.context["request"].user)
 
@@ -266,8 +264,11 @@ class EventSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    # Text for people: a status or priority label, a name; null when the value is.
+    @extend_schema_field(serializers.CharField(allow_null=True))
     def get_from_display(self, event):
         return self.context["display"](event, event.from_value)
 
+    @extend_schema_field(serializers.CharField(allow_null=True))
     def get_to_display(self, event):
         return self.context["display"](event, event.to_value)

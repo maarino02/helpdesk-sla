@@ -38,6 +38,10 @@ INSTALLED_APPS = [
     "django.contrib.postgres",
     # simplejwt needs no entry: without its blacklist app it has no models.
     "rest_framework",
+    # OpenAPI schema and Swagger UI (/api/docs/); the sidecar serves Swagger UI's
+    # files from this site instead of a CDN.
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     # Local apps
     "apps.core",
     "apps.sla",
@@ -245,11 +249,52 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {"login": "10/minute"},
     # Domain exceptions raised by services become HTTP responses here.
     "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     # Throttling identifies clients by address. With the default (None), DRF uses
     # the whole X-Forwarded-For header, which the client writes: a new value per
     # attempt would bypass the limit. 0 uses REMOTE_ADDR; behind a proxy, set it
     # to the number of proxies so the address the proxy saw is used.
     "NUM_PROXIES": env.int("DRF_NUM_PROXIES", default=0),
+}
+
+# OpenAPI schema (/api/schema/) and Swagger UI (/api/docs/), generated from the
+# views and serializers. backend/tests/test_api_schema.py fails on any warning,
+# so a view the generator cannot describe is caught in the test suite.
+SPECTACULAR_SETTINGS = {
+    "TITLE": "HelpDesk SLA API",
+    "DESCRIPTION": (
+        "Multi-tenant helpdesk with SLA tracking in business hours. Every request runs "
+        "under PostgreSQL row-level security: a client only ever sees its own "
+        "organization. Sign in with POST /api/auth/token/ and use the access token "
+        "with Authorize. Concepts (errors, pagination, roles) are in docs/api.md."
+    ),
+    "VERSION": "1.0.0",
+    # The schema endpoint is not part of the API it describes.
+    "SERVE_INCLUDE_SCHEMA": False,
+    # Separate request and response components: read-only fields (id, number,
+    # deadlines) are not offered as inputs.
+    "COMPONENT_SPLIT_REQUEST": True,
+    # Swagger UI's files from the drf-spectacular-sidecar package, served by
+    # WhiteNoise: the Content-Security-Policy allows no other site.
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    # The schema and the docs page answer without authentication: they hold no
+    # data, and an expired token in Swagger UI must not lock the page itself.
+    "SERVE_AUTHENTICATION": [],
+    "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
+    # The token typed in Authorize is forgotten on reload, as the web does.
+    "SWAGGER_UI_SETTINGS": {"persistAuthorization": False, "deepLinking": True},
+    # One name per set of choices, wherever a field uses it (status, to_status,
+    # allowed_transitions), instead of one generated per field name.
+    "ENUM_NAME_OVERRIDES": {
+        "TicketStatus": "apps.tickets.models.Status",
+        "Priority": "apps.sla.models.Priority",
+        # The metrics' priorities: the four plus "all", the month's total row.
+        "MetricPriority": "apps.analytics.schema.METRIC_PRIORITY",
+        "SlaState": "apps.tickets.services.deadlines.SlaState",
+        "Role": "apps.accounts.models.Role",
+        "EventType": "apps.tickets.models.EventType",
+    },
 }
 
 # The token carries only the user id; role and organization are read from the

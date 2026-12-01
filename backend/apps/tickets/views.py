@@ -2,12 +2,14 @@
 
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
+from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import generics, status
 from rest_framework.pagination import CursorPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.accounts.permissions import IsClient, IsStaff
+from apps.core.schema import error, validation_error
 from apps.tickets.models import Category
 from apps.tickets.selectors import comments_for, events_for, ticket_list, tickets_for
 from apps.tickets.serializers import (
@@ -40,6 +42,24 @@ class TicketCursorPagination(CursorPagination):
     # No page_size_query_param: a client cannot ask for thousands of rows.
 
 
+# The views below read their input with one serializer and answer with another,
+# so the schema is told both: by default it would describe serializer_class
+# both ways.
+@extend_schema_view(
+    get=extend_schema(
+        parameters=[TicketFilterSerializer],
+        # Every code: responses replaces the generated ones instead of adding to them.
+        responses={200: TicketListSerializer(many=True), 400: validation_error("Invalid filter.")},
+    ),
+    post=extend_schema(
+        request=TicketCreateSerializer,
+        responses={
+            201: TicketSerializer,
+            400: validation_error(),
+            403: error("Only clients open tickets."),
+        },
+    ),
+)
 class TicketListCreateView(generics.ListCreateAPIView):
     """GET: the tickets the user may see, filtered. POST: a client opens a ticket."""
 
@@ -67,6 +87,16 @@ class TicketListCreateView(generics.ListCreateAPIView):
         )
 
 
+@extend_schema_view(
+    patch=extend_schema(
+        request=TicketUpdateSerializer,
+        responses={
+            200: TicketSerializer,
+            400: validation_error("Invalid value, e.g. an assignee who is not staff."),
+            403: error("Only staff change a ticket."),
+        },
+    ),
+)
 class TicketDetailView(generics.RetrieveUpdateAPIView):
     """GET: one ticket. PATCH: staff change the assignee, priority or category.
 
@@ -97,6 +127,19 @@ class TicketDetailView(generics.RetrieveUpdateAPIView):
         return Response(TicketSerializer(updated, context=self.get_serializer_context()).data)
 
 
+@extend_schema_view(
+    post=extend_schema(
+        responses={
+            200: TicketSerializer,
+            400: validation_error(),
+            403: error("The transition exists, but not for this role (action_not_allowed)."),
+            409: error(
+                "No such transition from the current status (state_conflict); the body adds "
+                "the current status."
+            ),
+        },
+    ),
+)
 class TicketTransitionView(generics.GenericAPIView):
     """POST {"to_status": ...}: move a ticket through the state machine.
 
@@ -149,6 +192,17 @@ class TicketNestedMixin:
         return self._ticket
 
 
+@extend_schema_view(
+    post=extend_schema(
+        request=CommentCreateSerializer,
+        responses={
+            201: CommentSerializer,
+            400: validation_error(),
+            403: error("A client writing an internal note."),
+            409: error("The ticket is closed (state_conflict)."),
+        },
+    ),
+)
 class TicketCommentListCreateView(TicketNestedMixin, generics.ListCreateAPIView):
     """GET: the conversation (clients never see internal notes). POST: add a
     comment; the service applies its effects (first response, new -> open,

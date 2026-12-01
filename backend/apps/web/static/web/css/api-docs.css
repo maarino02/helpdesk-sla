@@ -1,0 +1,18 @@
+/* The page rules of drf-spectacular's Swagger UI template, moved out of its
+   inline <style> so the Content-Security-Policy needs no exception
+   (templates/web/api_docs.html). */
+html {
+  box-sizing: border-box;
+  overflow-y: scroll;
+}
+
+*,
+*::after,
+*::before {
+  box-sizing: inherit;
+}
+
+body {
+  margin: 0;
+  background: #fafafa;
+}

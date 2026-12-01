@@ -1,5 +1,6 @@
 from django.conf import settings
-from rest_framework import generics, status
+from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
+from rest_framework import generics, serializers, status
 from rest_framework.exceptions import AuthenticationFailed, UnsupportedMediaType
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -16,8 +17,25 @@ from apps.accounts.serializers import (
     RefreshSerializer,
     StaffMemberSerializer,
 )
+from apps.core.schema import error
+
+# What the browser session endpoints return: the access token only; the refresh
+# token travels in the HttpOnly cookie, out of reach of scripts (ADR-0006).
+ACCESS_ONLY = inline_serializer(name="AccessToken", fields={"access": serializers.CharField()})
+TOKEN_PAIR = inline_serializer(
+    name="TokenPair",
+    fields={"access": serializers.CharField(), "refresh": serializers.CharField()},
+)
+NO_BODY = inline_serializer(name="EmptyBody", fields={})
 
 
+@extend_schema(
+    responses={
+        200: TOKEN_PAIR,
+        401: error("Wrong email or password, or an inactive account."),
+        429: error("Too many attempts from this address."),
+    }
+)
 class LoginView(TokenObtainPairView):
     """POST email and password, get an access and a refresh token.
 
@@ -31,6 +49,9 @@ class LoginView(TokenObtainPairView):
     throttle_scope = "login"
 
 
+@extend_schema(
+    responses={200: ACCESS_ONLY, 401: error("An expired or invalid token, or an inactive user.")}
+)
 class RefreshView(TokenRefreshView):
     """POST a refresh token, get a new access token."""
 
@@ -40,6 +61,7 @@ class RefreshView(TokenRefreshView):
 class MeView(APIView):
     """The authenticated user, with role and organization as they are now."""
 
+    @extend_schema(responses=MeSerializer)
     def get(self, request):
         return Response(MeSerializer(request.user).data)
 
@@ -90,6 +112,15 @@ class SessionLoginView(SessionView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "login"
 
+    @extend_schema(
+        request=LoginSerializer,
+        responses={
+            200: OpenApiResponse(ACCESS_ONLY, description="The refresh token is set as a cookie."),
+            401: error("Wrong email or password, or an inactive account."),
+            415: error("The body is not JSON."),
+            429: error("Too many attempts from this address."),
+        },
+    )
     def post(self, request):
         serializer = LoginSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
@@ -101,6 +132,14 @@ class SessionLoginView(SessionView):
 class SessionRefreshView(SessionView):
     """POST with the cookie: a new access token, while the user is still active."""
 
+    @extend_schema(
+        request=NO_BODY,
+        responses={
+            200: ACCESS_ONLY,
+            401: error("No cookie (code no_session), an expired token or an inactive user."),
+            415: error("The body is not JSON."),
+        },
+    )
     def post(self, request):
         token = request.COOKIES.get(settings.REFRESH_COOKIE_NAME)
         if not token:
@@ -119,6 +158,10 @@ class SessionRefreshView(SessionView):
 class SessionLogoutView(SessionView):
     """POST: removes the cookie. The page forgets its access token by itself."""
 
+    @extend_schema(
+        request=NO_BODY,
+        responses={204: OpenApiResponse(description="Cookie removed."), 415: error("Not JSON.")},
+    )
     def post(self, request):
         response = Response(status=status.HTTP_204_NO_CONTENT)
         response.delete_cookie(

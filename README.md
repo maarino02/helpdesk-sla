@@ -197,6 +197,11 @@ history. Clients see only their organization's tickets, and every status change 
 through the state machine. Endpoints, permissions by role, pagination and error codes are
 in the [API reference](docs/api.md).
 
+To try it from the browser, open <http://127.0.0.1:8000/api/docs/> (Swagger UI): sign in
+with a [demo account](#demo-data) through `POST /api/auth/token/` on the page itself and
+paste the `access` token in *Authorize*. The OpenAPI schema behind it is generated from
+the code and checked against real responses in the test suite.
+
 ### Analytics
 
 Six dashboard metrics, each one a SQL file run on the request's connection, so that

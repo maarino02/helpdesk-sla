@@ -3,6 +3,19 @@
 A JSON API under `/api/`. Every endpoint requires a valid access token unless it says
 otherwise. Request and response bodies are JSON; dates are ISO 8601 in UTC.
 
+This page explains the concepts: roles, row-level security, pagination, errors. The
+exact shape of every request and response is in the OpenAPI schema, generated from
+the code:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/docs/` | Swagger UI: every endpoint with its parameters and bodies, and a form to call it. Sign in with `POST /api/auth/token/` from the page itself (a [demo account](demo-data.md#demo-accounts)), then paste the `access` token in *Authorize*. |
+| `GET /api/schema/` | The OpenAPI 3 schema, as YAML (`?format=json` for JSON). |
+
+Neither needs a token: they hold no data. The schema is checked against the API in
+`backend/tests/test_api_schema.py`: real responses, success and error, must validate
+against it, and the analytics rows must be exactly the columns of their SQL queries.
+
 ## Contents
 
 - [Authentication](#authentication)

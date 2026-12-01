@@ -9,7 +9,7 @@ from rest_framework_simplejwt.settings import api_settings
 
 from apps.accounts.models import User
 from apps.core import rls
-from apps.organizations.models import Organization
+from apps.organizations.serializers import OrganizationSummarySerializer
 
 
 class LoginSerializer(TokenObtainPairSerializer):
@@ -41,12 +41,6 @@ class RefreshSerializer(TokenRefreshSerializer):
                 self.error_messages["no_active_account"], "no_active_account"
             )
         return {"access": str(refresh.access_token)}
-
-
-class OrganizationSummarySerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Organization
-        fields = ["id", "name"]
 
 
 class MeSerializer(serializers.ModelSerializer):
