@@ -210,32 +210,38 @@ attributes that the browser ignores, a cosmetic loss in development only.
 ## Web pages
 
 The frontend lives in `backend/apps/web`: plain HTML, CSS and JavaScript modules, no
-build step. Each page is a template that only lays out the screen and loads one module
-from `static/web/js/pages/`; the data comes from the API with the user's token.
+build step. How it works and why it is built this way (pages, API calls, session,
+security, dashboard, tests) is in [Web interface](frontend.md). Each page is a template
+in `templates/web/` that loads one module from `static/web/js/pages/`:
 
-| Page | Module | For |
-|---|---|---|
-| `/login/` | `login.js` | Everyone |
-| `/` | `tickets.js` | The ticket list, with filters kept in the URL |
-| `/tickets/new/` | `ticket_new.js` | Clients open a ticket |
-| `/tickets/{id}/` | `ticket.js` | One ticket: status buttons from `allowed_transitions`, triage for staff, conversation (internal notes for staff) and history |
+| Page | Module |
+|---|---|
+| `/login/` | `login.js` |
+| `/` | `tickets.js` |
+| `/tickets/new/` | `ticket_new.js` |
+| `/tickets/{id}/` | `ticket.js` |
+| `/dashboard/` | `dashboard.js` |
 
-- `api.js` keeps the access token in memory and renews it with the refresh cookie
-  ([ADR-0006](adr/0006-browser-tokens-refresh-cookie.md)). Every request goes through
-  its `api()`, which retries once after a `401` and goes to the login page when there
-  is no session. `layout.js` starts a page that needs a session.
-- Pages with a session start with `<main hidden>` and show it once `/api/me/` answers.
-- Elements for some roles only carry `data-roles="agent admin"`; `layout.js` shows them
-  to those roles. Presentation only: the API decides what each role may do.
-- Spanish labels for the API's codes (statuses, priorities, SLA states) are in
-  `labels.js`, checked against the Django choices; `dom.js` builds elements without
-  parsing HTML.
-- Data goes into the page with `textContent`, never `innerHTML`, and there is no inline
-  code (Content-Security-Policy, see [Using the API](#using-the-api)).
+Rules when changing them:
+
+- Every request goes through `api()` in `api.js`, never `fetch()` directly: it adds the
+  token and renews it. A page that needs a session starts with `startPage()` from
+  `layout.js`.
+- Elements for some roles only carry `data-roles="agent admin"`. Presentation only: the
+  API must refuse the action as well.
+- Build elements with `dom.js` and put data in with `textContent`, never `innerHTML`.
+  No inline code: no `<script>` without `src`, no `style="..."`, no `onclick`
+  (Content-Security-Policy, see [Using the API](#using-the-api)).
 - Imports between modules are relative and end with `;`, the form collectstatic
   rewrites to the hashed file names in production (`apps/core/storage.py`).
+- A new status, priority or SLA state needs its Spanish label in `labels.js`, a new
+  transition its button text in `ticket.js`, a new event type its description in the
+  history, and a new analytics endpoint its chart in the dashboard. The tests fail
+  until they are there.
 - Page views use no database: they are `non_atomic_requests` and their tests run
   without database access.
+- Do not edit `static/web/vendor/`: libraries are copied as published (pre-commit skips
+  the folder).
 
 `apps/web/tests/test_pages.py` checks these rules. The scripts themselves are checked by
 hand in the browser: log in with a demo account (`make seed`) at
