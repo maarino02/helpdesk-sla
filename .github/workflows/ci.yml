@@ -3,16 +3,21 @@ name: CI
 on:
   pull_request:
   # Pull requests test the branch merged into main; after the merge, check main
-  # itself is still green.
+  # itself is still green and publish its image. A version tag (v1.2.3) publishes
+  # that release.
   push:
     branches: [main]
+    tags: ["v*"]
 
-# A new push to the same branch cancels the run that is now outdated.
+# A new push to the same branch cancels the run that is now outdated. On main
+# that can skip publishing a commit that another one replaced at once: the newer
+# image contains it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# The token only needs to read the code. Jobs cannot push, comment or tag.
+# The token only needs to read the code. Jobs cannot push, comment or tag; only
+# the publish job, which never runs for pull requests, may write packages.
 permissions:
   contents: read
 
@@ -110,8 +115,19 @@ jobs:
       # Builds the production image, which runs collectstatic with the production
       # settings: a new required variable without a placeholder in the Dockerfile,
       # or a static file the manifest storage cannot process, fails here instead
-      # of at deploy time. Nothing is pushed.
-      - run: docker build --tag helpdesk-sla:ci .
+      # of at deploy time. Nothing is pushed: the image is loaded into the local
+      # Docker for the checks below. Layers go to the Actions cache, where the
+      # publish job finds them.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          # The checkout, with .dockerignore applied, not the repository URL.
+          context: .
+          tags: helpdesk-sla:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       # Django's security checklist on the image, as configured for a real domain:
       # HTTPS confirmed, so HSTS on. Any warning fails. Placeholders as in the
@@ -136,3 +152,55 @@ jobs:
       # required, one trusted proxy. Standard library only, so no uv here.
       - name: Production compose file
         run: python3 scripts/check_prod_compose.py
+
+  # The image of every commit on main and every version tag, published to GitHub
+  # Container Registry only after lint, tests and the image checks pass on that
+  # same commit. docs/deployment.md explains the tags.
+  publish:
+    needs: [lint, test, docker]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Only this job may write packages. The token expires when the job ends.
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tags and OCI labels (source, revision, created):
+      #   main      -> sha-<7 characters> (immutable, what IMAGE_TAG points to) and main
+      #   v1.2.3    -> 1.2.3, 1.2 and latest; latest only ever comes from a release
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+
+      # The layers come from the cache the docker job just filled. Provenance
+      # (which commit and workflow built it) and an SBOM (which packages it
+      # contains) are attached to the image in the registry.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          provenance: mode=max
+          sbom: true
