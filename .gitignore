@@ -13,6 +13,8 @@ venv/
 .mypy_cache/
 .coverage
 htmlcov/
+# Playwright traces of failed browser tests (make e2e)
+test-results/
 
 # Django
 *.log

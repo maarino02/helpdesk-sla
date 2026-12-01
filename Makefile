@@ -4,7 +4,7 @@
 # PowerShell, cmd and sh, so this file works on Windows, macOS, Linux and in CI.
 # Keep shell logic (conditionals, loops, rm...) out of the recipes.
 
-.PHONY: up up-app down ps logs psql db-roles run migrate makemigrations migrations-check seed bench-db bench-create bench-migrate bench-seed bench-analyze bench-drop bench-psql bench-run bench-queries test lint format worker beat prod-check prod-build prod-up prod-down prod-logs prod-seed
+.PHONY: up up-app down ps logs psql db-roles run migrate makemigrations migrations-check seed bench-db bench-create bench-migrate bench-seed bench-analyze bench-drop bench-psql bench-run bench-queries test e2e lint format worker beat prod-check prod-build prod-up prod-down prod-logs prod-seed
 
 # Start the services in the background and wait until their healthchecks pass.
 up:
@@ -93,6 +93,12 @@ bench-queries:
 # and drops a separate test_<name> database.
 test:
 	uv run pytest
+
+# Browser tests (backend/tests/browser), skipped by make test: Chromium drives the
+# pages against a live server. Needs the db container and, once,
+# uv run playwright install chromium. ARGS passes options, e.g. ARGS=--headed.
+e2e:
+	uv run pytest -m e2e $(ARGS)
 
 # Check only, never modify files: this is what CI runs.
 lint:
