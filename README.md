@@ -130,6 +130,10 @@ Check that everything is up:
 
 Stop it with `make down`. Data is kept in a named volume.
 
+For a deployment, the same image runs behind Caddy with HTTPS from
+`docker-compose.prod.yml`, with no default secrets and only Caddy exposed; on your own
+machine it serves `https://localhost/`. See the [deployment guide](docs/deployment.md).
+
 ### Local development
 
 Run Django and Celery on your machine against the database and Redis containers:
@@ -239,6 +243,8 @@ reuses ids are in [Demo data](docs/demo-data.md).
 
 ## Documentation
 
+- [Deployment](docs/deployment.md): the production stack behind Caddy, first start,
+  updates and rollbacks, backups, rotating secrets and a real domain
 - [Development guide](docs/development.md): configuration, database roles, working
   with Row-Level Security, tests, checklist for new tables, troubleshooting
 - [API reference](docs/api.md): endpoints, permissions by role, pagination and errors
