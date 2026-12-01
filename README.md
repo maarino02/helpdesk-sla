@@ -39,6 +39,27 @@ A background process watches those deadlines and raises alerts before they are b
 - Web interface without a build step: ticket list, ticket page with the conversation
   and the allowed transitions, and an analytics dashboard with Chart.js
 
+## Screenshots
+
+The web interface with the [demo data](#demo-data). The interface is in Spanish.
+
+**Ticket list** (agent): open tickets from every client, with their SLA state.
+
+![Ticket list seen by an agent, filtered by open status](docs/images/tickets.png)
+
+**Ticket page** (agent): conversation with an internal note, triage and SLA deadlines.
+
+![Ticket page seen by an agent, with an internal note and the triage panel](docs/images/ticket.png)
+
+**The same ticket** (client): no internal note and no triage; the client can reopen
+or close it.
+
+![The same ticket seen by the client, without the internal note](docs/images/ticket-client.png)
+
+**Dashboard** (admin): the six analytics charts for the last six months.
+
+![Analytics dashboard with six charts](docs/images/dashboard.png)
+
 ## Tech stack
 
 | Layer             | Technology                                          |
