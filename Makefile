@@ -122,7 +122,8 @@ prod-check:
 	uv run python scripts/check_prod_compose.py
 
 # Build the current code under the image name and IMAGE_TAG of .env.prod, to try
-# it before the CI publishes it.
+# it before the CI publishes it. With IMAGE_TAG=local: under a published tag
+# (sha-..., 1.0.0) the local copy of that tag would hold different code.
 prod-build:
 	docker compose -f docker-compose.prod.yml --env-file .env.prod build
 
