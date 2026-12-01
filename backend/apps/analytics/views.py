@@ -4,12 +4,14 @@ The views only translate HTTP: read the period, run the query, return its rows.
 """
 
 from django.utils import timezone
+from drf_spectacular.utils import extend_schema
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsStaff
-from apps.analytics.period import read_organization, read_period
+from apps.analytics import schema
+from apps.analytics.period import PeriodSerializer, ScopeSerializer, read_organization, read_period
 from apps.analytics.queries import run
 from apps.sla.models import Priority
 
@@ -43,18 +45,30 @@ class PerPriorityView(MetricView):
         return {"priorities": list(Priority.values)}
 
 
+@extend_schema(
+    parameters=[PeriodSerializer],
+    responses=schema.responses(schema.metric_response(schema.SlaComplianceRow)),
+)
 class SlaComplianceView(PerPriorityView):
     """First responses and resolutions within their deadline, per month and priority."""
 
     query = "sla_compliance"
 
 
+@extend_schema(
+    parameters=[PeriodSerializer],
+    responses=schema.responses(schema.metric_response(schema.ResponseTimesRow)),
+)
 class ResponseTimesView(PerPriorityView):
     """Median and p90 of the first response and resolution times, in business minutes."""
 
     query = "response_times"
 
 
+@extend_schema(
+    parameters=[PeriodSerializer],
+    responses=schema.responses(schema.metric_response(schema.CategoryTrendsRow)),
+)
 class CategoryTrendsView(MetricView):
     """Tickets created per month and category, with the change and the rank."""
 
@@ -75,6 +89,10 @@ class MetricAtNowView(MetricView):
         return Response({"as_of": now, "period": period.describe(), "results": rows})
 
 
+@extend_schema(
+    parameters=[PeriodSerializer],
+    responses=schema.responses(schema.metric_response(schema.AgentWorkloadRow, as_of=True)),
+)
 class AgentWorkloadView(MetricAtNowView):
     """Open work now and output over the period, per staff member. Staff only."""
 
@@ -82,6 +100,10 @@ class AgentWorkloadView(MetricAtNowView):
     permission_classes = [IsAuthenticated, IsStaff]
 
 
+@extend_schema(
+    parameters=[PeriodSerializer],
+    responses=schema.responses(schema.metric_response(schema.DailyBacklogRow, as_of=True)),
+)
 class DailyBacklogView(MetricAtNowView):
     """Open tickets at the end of each day, rebuilt from the history.
 
@@ -109,6 +131,10 @@ class SnapshotView(APIView):
         return Response({"as_of": now, "organization": organization, "results": rows})
 
 
+@extend_schema(
+    parameters=[ScopeSerializer],
+    responses=schema.responses(schema.snapshot_response(schema.OpenTicketAgingRow)),
+)
 class OpenTicketAgingView(SnapshotView):
     """Open tickets by age, with how many have breached their SLA."""
 

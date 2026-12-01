@@ -21,6 +21,8 @@ WITHOUT_JWT = {
     "accounts:session": "browser login: credentials, not a token (ADR-0006)",
     "accounts:session-refresh": "the refresh cookie is the credential",
     "accounts:session-logout": "only removes the cookie; must work with an expired token",
+    "api-schema": "the OpenAPI schema holds no data; public, like the repository",
+    "api-docs": "Swagger UI; an expired token must not lock the page itself",
 }
 
 

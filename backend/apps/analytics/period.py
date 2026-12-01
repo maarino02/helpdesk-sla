@@ -57,9 +57,16 @@ class Period:
 
 
 class PeriodSerializer(serializers.Serializer):
-    start = serializers.DateField(required=False)
-    end = serializers.DateField(required=False)
-    organization = serializers.IntegerField(required=False, min_value=1)
+    # The help texts describe the query parameters in the OpenAPI schema.
+    start = serializers.DateField(
+        required=False, help_text="First day. Default: the first day of the month 11 months ago."
+    )
+    end = serializers.DateField(required=False, help_text="Last day, included. Default: today.")
+    organization = serializers.IntegerField(
+        required=False,
+        min_value=1,
+        help_text="A client. Staff: default every client. Clients: only their own.",
+    )
 
     def validate(self, attrs):
         zone = ZoneInfo(settings.ANALYTICS_TIME_ZONE)
@@ -78,7 +85,11 @@ class PeriodSerializer(serializers.Serializer):
 class ScopeSerializer(serializers.Serializer):
     """The filters of a snapshot metric: the client only."""
 
-    organization = serializers.IntegerField(required=False, min_value=1)
+    organization = serializers.IntegerField(
+        required=False,
+        min_value=1,
+        help_text="A client. Staff: default every client. Clients: only their own.",
+    )
 
     def validate(self, attrs):
         # A period would be silently ignored: say so instead.
