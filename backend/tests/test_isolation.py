@@ -9,7 +9,7 @@ Writes are covered rule by rule in test_rls.py and test_rls_users_and_catalogs.p
 """
 
 import pytest
-from django.db import connection
+from django.db import ProgrammingError, connection, transaction
 
 from apps.accounts.tests.factories import (
     AdminUserFactory,
@@ -192,8 +192,9 @@ def test_a_leaky_function_only_sees_visible_rows(dataset):
     the policy, the notices would reveal another organization's titles even
     though those rows are not returned. Policies act as a security barrier: their
     conditions run first, unless a function is LEAKPROOF, and only a superuser
-    can mark one so. helpdesk_app cannot create functions in public, but it can
-    in pg_temp (PUBLIC has TEMPORARY on the database), so the attack is real.
+    can mark one so. helpdesk_app can no longer create the function at all (see
+    the next test), so this one gives it TEMPORARY back for its transaction: the
+    policies must hold even if that door is opened again.
     """
     _, contexts = dataset
     notices = []
@@ -203,6 +204,14 @@ def test_a_leaky_function_only_sees_visible_rows(dataset):
         notices.append(diagnostic.message_primary)
 
     with connection.cursor() as cursor:
+        # As the owner, then back to the application role. The GRANT is undone
+        # with the test's transaction.
+        cursor.execute("RESET ROLE")
+        cursor.execute(
+            "DO $$ BEGIN EXECUTE format("
+            "'GRANT TEMPORARY ON DATABASE %I TO helpdesk_app', current_database()); END $$"
+        )
+        cursor.execute("SET LOCAL ROLE helpdesk_app")
         # COST: tell the planner it is cheaper than the policy, so it would run
         # first if the security barrier did not prevent it.
         cursor.execute(
@@ -229,3 +238,23 @@ def test_a_leaky_function_only_sees_visible_rows(dataset):
 
     assert seen_by_system == ["leak: A title", "leak: B title"]
     assert seen_by_client == ["leak: A title"]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "CREATE TEMPORARY TABLE scratch (value text)",
+        "CREATE FUNCTION pg_temp.leak(value text) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
+    ],
+    ids=["table", "function"],
+)
+def test_the_application_cannot_create_temporary_objects(statement):
+    # PUBLIC has TEMPORARY on every new database; core 0004 revokes it. Django
+    # never needs temporary objects, and pg_temp is where a leaky function could
+    # be created without any other privilege.
+    with (
+        pytest.raises(ProgrammingError, match="permission denied"),
+        transaction.atomic(),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute(statement)

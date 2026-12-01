@@ -286,7 +286,11 @@ Other ways around the policies, and why they are closed:
   catalog in `backend/tests/test_rls_schema.py`.
 - A function in the `WHERE` clause cannot observe rows the policies hide: policies act
   as a security barrier and run first unless the function is `LEAKPROOF`, which only a
-  superuser can declare. `backend/tests/test_isolation.py` runs that attack.
+  superuser can declare. `backend/tests/test_isolation.py` runs that attack. The
+  application role cannot even create such a function: it has no `CREATE` on `public`,
+  and migration `core 0004` revokes `TEMPORARY` on the database from `PUBLIC`, which
+  closes `pg_temp`. The attack test grants it back for its own transaction, so the
+  policies are still shown to hold if that door is ever opened again.
 - A unique constraint can reveal that an invisible row exists ("this value already
   exists"). The tables with global uniqueness (`organization.slug`, `app_user.email`,
   `category.name`) are written only by admins and the system context; ticket numbers
