@@ -15,6 +15,7 @@ end to end on a local machine with `SITE_DOMAIN=localhost`.
 - [Requirements](#requirements)
 - [First start](#first-start)
 - [Trying it on your computer](#trying-it-on-your-computer)
+- [Published images](#published-images)
 - [Updating and rolling back](#updating-and-rolling-back)
 - [Backups](#backups)
 - [Rotating passwords and keys](#rotating-passwords-and-keys)
@@ -128,11 +129,48 @@ Keep `DJANGO_SECURE_HSTS_SECONDS=0` on localhost: the browser would remember it 
 refuse `http://localhost` for the development server too. Ports 80 and 443 must be
 free, and `make prod-down` stops everything (the data stays in the volumes).
 
+## Published images
+
+The `publish` job of the [CI workflow](../.github/workflows/ci.yml) pushes the image to
+GitHub Container Registry, `ghcr.io/maarino02/helpdesk-sla`, after lint, tests and the
+image checks pass on the same commit. Pull requests never publish.
+
+| Event | Tags | Use |
+|---|---|---|
+| A commit on `main` | `sha-<7 characters>` | What `IMAGE_TAG` should point to: it never moves |
+| | `main` | The latest commit on `main`; moves with every merge |
+| A version tag `v1.2.3` | `1.2.3`, `1.2`, `latest` | Releases; `latest` only ever comes from one |
+
+A release is a git tag on a commit of `main` that passed CI:
+
+```sh
+git tag -a v1.0.0 -m "v1.0.0"
+git push origin v1.0.0
+```
+
+Each image carries OCI labels with its source repository and commit, a provenance
+attestation (which workflow built it, from which commit) and an SBOM (the packages it
+contains). To read them:
+
+```sh
+docker buildx imagetools inspect ghcr.io/maarino02/helpdesk-sla:<tag> --format "{{ json .Provenance }}"
+docker buildx imagetools inspect ghcr.io/maarino02/helpdesk-sla:<tag> --format "{{ json .SBOM }}"
+```
+
+Only `linux/amd64` is built: Macs with Apple Silicon run it through emulation, and an
+ARM build would multiply the build time for no server that needs it. Adding
+`linux/arm64` to `platforms` is the change if one does.
+
+A new package on GitHub Container Registry is private even when the repository is
+public. After its first publish, it is made public once from the package's settings
+(*Package settings* → *Danger Zone* → *Change visibility*), so that `docker pull`
+works without signing in.
+
 ## Updating and rolling back
 
-Each version is an image tag in GitHub Container Registry (published by the release
-workflow; until it exists, `make prod-build` builds one). To deploy a version, set its
-tag and start again; Compose replaces only the containers whose image changed, and
+Each version is an image tag (see [Published images](#published-images); `make
+prod-build` builds the current code instead). To deploy a version, set its tag and
+start again; Compose replaces only the containers whose image changed, and
 `migrate` runs before the new `web`, `worker` and `beat`:
 
 ```sh
@@ -258,3 +296,6 @@ fails on any warning.
   outage.
 - **No automatic backups or monitoring** beyond the containers' healthchecks.
 - **A short interruption** on each update, while `web` is replaced.
+- **Images pile up.** Every commit on `main` adds one to the registry and nothing
+  deletes them; a scheduled job removing untagged and old `sha-` images would be the
+  next step.
