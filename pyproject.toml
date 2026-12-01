@@ -22,9 +22,11 @@ dependencies = [
 dev = [
     "factory-boy>=3.3.3",
     "hypothesis>=6.170.17",
+    "playwright>=1.65.2",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
+    "pytest-playwright>=0.10.0",
     "ruff>=0.17.5",
 ]
 
@@ -37,7 +39,11 @@ django_find_project = false
 testpaths = ["backend"]
 markers = [
     "db_owner: run the test as helpdesk_owner instead of helpdesk_app (see backend/conftest.py)",
+    "e2e: drives Chromium against a live server (backend/tests/browser); make e2e",
 ]
+# The browser tests need Chromium (uv run playwright install chromium), so a plain
+# run skips them; make e2e selects them with its own -m, which replaces this one.
+addopts = "-m 'not e2e'"
 filterwarnings = [
     # STATIC_ROOT only exists after collectstatic, which runs in the image build.
     "ignore:No directory at:UserWarning",

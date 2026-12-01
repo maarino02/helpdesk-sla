@@ -243,9 +243,9 @@ Rules when changing them:
 - Do not edit `static/web/vendor/`: libraries are copied as published (pre-commit skips
   the folder).
 
-`apps/web/tests/test_pages.py` checks these rules. The scripts themselves are checked by
-hand in the browser: log in with a demo account (`make seed`) at
-<http://127.0.0.1:8000/login/>.
+`apps/web/tests/test_pages.py` checks these rules, and the browser tests (see
+[Tests](#tests)) run the scripts. To look at a page yourself, log in with a demo account
+(`make seed`) at <http://127.0.0.1:8000/login/>.
 
 ## Tests
 
@@ -269,6 +269,22 @@ commit for real and templates render after the view's transaction, as in product
 Create data with `system_context()`. Default tests hide problems that only appear after
 a request commits, such as queries run while rendering a template; add an end-to-end
 test for any view that renders templates or does work after returning.
+
+**Browser tests** (`backend/tests/browser/`, marker `e2e`) drive Chromium with Playwright
+against pytest-django's `live_server`, with `production_like`. `make test` skips them;
+`make e2e` runs them (`ARGS=--headed` to watch, `ARGS=--slowmo 500` to follow it). They
+need Chromium once: `uv run playwright install chromium`.
+
+- Find elements as a person does: `get_by_role`, `get_by_label`, button names. A
+  control the test cannot find by its name is an accessibility bug too.
+- No `sleep`: `expect(...)` waits until the condition holds (5 s at most).
+- The `page` fixture fails the test on any console error, uncaught exception or CSP
+  violation. An error that is expected by design goes in `EXPECTED_ERRORS` in
+  `tests/browser/conftest.py`, with its reason.
+- Playwright's sync API keeps an event loop in the test's thread, so the package sets
+  `DJANGO_ALLOW_ASYNC_UNSAFE` for its own tests: create data before the browser acts.
+- In CI a failing test leaves a trace (artifact `playwright-traces`); open it with
+  `uv run playwright show-trace <file.zip>`.
 
 Tests against the catalog keep the database honest:
 
