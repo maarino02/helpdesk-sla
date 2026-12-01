@@ -198,9 +198,8 @@ Chart.js.
 
 ## How it is tested
 
-The scripts run only in a browser, and there is no browser in the test suite. What the
-tests check instead is the **contract between the scripts and Django**, which is where
-a change on one side silently breaks the other:
+Two layers. Django tests check the **contract between the scripts and Django**, where a
+change on one side silently breaks the other; browser tests run the scripts.
 
 - [`apps/web/tests/test_pages.py`](../backend/apps/web/tests/test_pages.py):
   - every page renders without a database, with the CSP header and no inline code;
@@ -220,15 +219,36 @@ a change on one side silently breaks the other:
 - The API the pages use (`allowed_transitions`, `sla_state`, `/api/staff/`, the session
   endpoints) has its own tests, like any other endpoint.
 
-The behaviour of the scripts was checked by hand in the browser with the demo accounts
-for each role. End-to-end tests with a real browser (Playwright) were left out of this
-phase: they would add a browser to the CI for five screens whose rules are already
-tested at the API.
+**In a real browser**, [`tests/browser/`](../backend/tests/browser/) drives Chromium with
+Playwright against pytest-django's live server, as `helpdesk_app` and with real
+commits, so the pages go through row-level security as in production. Three flows run
+every page script:
+
+1. A client opens a ticket: the form, the redirect to the new ticket, its number and
+   status, no status buttons and no triage for a client.
+2. An agent filters the list, opens the ticket, assigns it, moves it to open, writes a
+   public comment and an internal note; the client then sees the status and the
+   comment, but not the note.
+3. A reload keeps the session (a new access token from the refresh cookie), the
+   dashboard settles every chart with no error, and signing out sends a protected page
+   back to the login.
+
+Every test also fails on any console error, uncaught exception or Content-Security-Policy
+violation, so a broken script cannot pass by leaving a flow looking complete. Locators
+are what a person reads (roles, labels, button names), which also checks that every
+control has an accessible name. Breaking the scripts on purpose (a button text, the
+token refresh, an exception while drawing, an inline style set from a script) fails
+them.
+
+`make test` skips them, since they need Chromium; `make e2e` runs them, and so does a
+CI job, which keeps a Playwright trace of any failure (screenshots, network and console
+of every step) and must pass before an image is published.
 
 ## Limitations
 
-- **No browser tests.** A script that breaks without changing a URL or a label is
-  caught only by hand.
+- **Three browser flows, one browser.** They cover the main paths in Chromium only;
+  less common ones (the "Cargar más" pagination, a 409 after a concurrent change, the
+  custom period of the dashboard) are covered at the API, not in the browser.
 - **No live updates.** A page shows the ticket as it was when it loaded or last
   changed. A conflicting change by someone else is noticed on the next action, as a
   `409`, and the page reloads.

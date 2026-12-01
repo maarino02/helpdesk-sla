@@ -162,6 +162,7 @@ two beat schedulers would send every periodic task twice.
 | `make bench-db`         | Build the measurement database with 200,000 tickets      |
 | `make bench-queries`    | Time the dashboard queries on it (`EXPLAIN ANALYZE`)     |
 | `make test`             | Run the test suite against PostgreSQL (needs `make up`)  |
+| `make e2e`              | Browser tests with Playwright (once: `uv run playwright install chromium`) |
 | `make lint`             | Check linting and formatting with ruff, as CI does       |
 | `make format`           | Apply ruff autofixes and format the code                 |
 | `make migrations-check` | Fail if a model change has no migration                  |
